@@ -1,0 +1,20 @@
+# Porkbun API credentials and hosts.
+# Copy this file to porkbun.conf, fill in your values, then:
+#   chmod 600 porkbun.conf
+#
+# API keys are account credentials. Never commit the real file.
+
+apikey=YOUR_API_KEY
+secretkey=YOUR_SECRET_KEY
+
+# Root domain. Required when using @ or multi-level TLDs.
+domain=example.com
+
+# Full hostname, or a label relative to domain. Use @ for the root domain.
+hosts=home,@
+
+# Optional state file. Defaults to:
+#   $XDG_STATE_HOME/porkbun-ddns/lastIPs
+#   /var/lib/porkbun-ddns/lastIPs when run as root
+#   ~/.local/state/porkbun-ddns/lastIPs otherwise
+# state_file=/var/lib/porkbun-ddns/lastIPs

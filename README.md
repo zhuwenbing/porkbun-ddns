@@ -1,81 +1,166 @@
 # Porkbun DDNS
 
-The `porkbun_ddns.sh` is a command-line tool for Porkbun DDNS (Dynamic Domain Name Server). It is written in the shell and has very few dependencies.
+`porkbun-ddns.sh` is a small command-line DDNS client for Porkbun. It supports IPv4 and IPv6, uses DNS queries to discover the real public IP (including behind an HTTP proxy), and only calls the API when an address changes.
 
-### Features:
-1. Few dependencies, only need curl and dig installed.
-2. Supports both IPv4 and IPv6.
-3. Unlike other scripts, this script can still obtain the real IP in the proxy environment.
-4. Can theoretically run on most computers or routers.
-5. Execute according to IP changes, less calls to Porkbun's API.
+## Requirements
 
-### Usage:
-1. Download the shell script then upload it to a folder on your computer or router, e.g. `/usr/bin`.
-2. Confirm that the curl and dig commands are available on your machine. Actually the script will also help to check.
-3. Give the shell script executable permissions.
+- Bash 4+
+- `curl`
+- `dig` (Debian: `bind9-dnsutils`)
+- Optional: `jq` for JSON parsing
+- Recommended: `flock` (Debian: `util-linux`) for concurrent-run protection
+
+## Install
+
 ```bash
-chmod +x /usr/bin/porkbun_ddns.sh
+install -m 755 porkbun-ddns.sh /usr/local/bin/porkbun-ddns.sh
+cp porkbun.conf.example /etc/porkbun.conf
+chmod 600 /etc/porkbun.conf
 ```
-4. Execute the following command to get usage help information.
+
+Fill in `/etc/porkbun.conf`:
+
+```ini
+apikey=YOUR_API_KEY
+secretkey=YOUR_SECRET_KEY
+
+domain=example.com
+hosts=home,@
+```
+
+`domain` is the root domain. `hosts` can contain:
+
+- a short label such as `home`, which becomes `home.example.com`
+- a full hostname inside `domain`
+- `@` for the root domain itself
+
+The API key format is validated locally. Keys are never printed in error messages.
+
+## State file
+
+The last successfully updated IPs are stored in `lastIPs`. Default locations:
+
+- `$XDG_STATE_HOME/porkbun-ddns/lastIPs` when `XDG_STATE_HOME` is set
+- `/var/lib/porkbun-ddns/lastIPs` when run as root
+- `~/.local/state/porkbun-ddns/lastIPs` for a normal user
+
+Use `--state-dir` or `--state-file` to override it, or set `state_file` in the config.
+
+Only `A` and `AAAA` records are handled. If one address family is unavailable, that family is skipped.
+
+## Usage
+
 ```bash
-porkbun_ddns.sh --help
+porkbun-ddns.sh -c /etc/porkbun.conf
+```
 
-Porkbun DDNS CLI v1.0.3 (2024.2.5)
-Usage: porkbun-ddns.sh <command> ... [parameters ...]
-Commands:
-  --help                        Show this help message.
-  --version                     Show version info.
-  --api-key, -ak <apikey>       Specify Porkbun API Key.
-  --secret-key, -sk <secretkey> Specify Porkbun Secret Key.
-  --host, -h <host>             Add a hostname.
-  --config-file, -c <filepath>  The path to config file.
+Command-line options:
 
-Example:
-  # Read parameters from a config file.
-  porkbun-ddns.sh \
-    -c /etc/porkbun.conf
+```text
+--api-key, -ak <key>
+--secret-key, -sk <key>
+--domain, -d <domain>
+--host, -H <host>
+--config-file, -c <file>
+--state-dir <dir>
+--state-file <file>
+--force, -f
+--quiet, -q
+--help, -h
+--version, -V
+```
 
-  # Pass parameters from the command line.
-  porkbun-ddns.sh \
-    -ak pk1_jeldvj74ql06qq81rfx7jqsaubno867q4zp3b2fi06pw2bns81innur6p0oq3n7s \
-    -sk sk1_kfkcxsgne1i8qm4mr8va8t9e8f5ezpw8fsin35uh8jjqwhgsfb7571y2wq3shdgx \
-    -h domain1.tld \
-    -h subdomain.domain1.tld \
-    -h subdomain.domain2.tld
+Examples:
+
+```bash
+# Config file
+porkbun-ddns.sh -c /etc/porkbun.conf
+
+# Command line
+porkbun-ddns.sh \
+  -ak "$PORKBUN_API_KEY" \
+  -sk "$PORKBUN_SECRET_KEY" \
+  -d example.com \
+  -H home -H @
+
+# Force an update even if the cached IP is unchanged
+porkbun-ddns.sh -c /etc/porkbun.conf --force
+```
+
+The script requires both `curl` and `dig`, and exits with code `9` for invalid arguments or configuration.
 
 Exit codes:
-  0 Successfully updating for all host(s)
-  9 Arguments error
 
-Tips:
-  Strongly recommand to refetch records or clear caches in file,
-  if your DNS records have been updated by other ways.
+- `0`: all configured records are up to date
+- `1`: at least one update failed
+- `9`: arguments or configuration error
+
+## Scheduling
+
+Cron:
+
+```cron
+*/5 * * * * /usr/local/bin/porkbun-ddns.sh -c /etc/porkbun.conf -q
 ```
-5. Set parameters according to your actual situation, then run the shell script and view the results.
-6. Please note, in this script, we specify that command-line arguments take precedence over parameters in the configuration file.
-7. After confirming that it is correct, you can also add it to the crontab for automatic execution.
+
+The script uses `flock` when available and will not run two instances concurrently.
+
+Systemd timer example:
+
+```ini
+# /etc/systemd/system/porkbun-ddns.service
+[Unit]
+Description=Porkbun DDNS
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/porkbun-ddns.sh -c /etc/porkbun.conf -q
+StateDirectory=porkbun-ddns
+```
+
+```ini
+# /etc/systemd/system/porkbun-ddns.timer
+[Unit]
+Description=Run Porkbun DDNS every 5 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable it with:
+
 ```bash
-# e.g.
-# Run every five minutes
-*/5 * * * * porkbun-ddns.sh -c /etc/porkbun.conf
+systemctl daemon-reload
+systemctl enable --now porkbun-ddns.timer
 ```
 
-### Changelog:
-1. 2024/12/3
-  - Release v1.0.4 version
-    - Porkbun's endpoint has been changed to 'api.porkbun.com'.
-2. 2024/2/5
-  - Release v1.0.3 version
-    - Command-line options now support configuration file parameters. You can now add essential script parameters in the configuration file, which will greatly enhance security.
-    - Added a configuration sample file.
-3. 2023/11/13
-  - Release v1.0.2 version
-    - See [#3](https://github.com/zhuwenbing/porkbun-ddns/issues/3).
-4. 2023/6/13
-  - Release v1.0.1 version
-    - [Fix typos](https://github.com/zhuwenbing/porkbun-ddns/pull/2) (Thanks to [Haarolean](https://github.com/Haarolean)).
-    - [IP_ADDR_V6: unbound variable on host w/o IPv6](https://github.com/zhuwenbing/porkbun-ddns/issues/1).
-5. 2022/5/20 - Release v1.0.0 version.
+## Notes
 
-### Thanks:
-1. [Mr-Jos/namesilo_ddns_cli](https://github.com/Mr-Jos/namesilo_ddns_cli)
+- Do not use the same hostname with different record types unless your Porkbun records already exist; this tool updates records, it does not create them.
+- For multi-level suffixes such as `example.co.uk`, set `domain=example.co.uk` explicitly.
+- API keys are stored only in the config file. Do not pass them on the command line on a shared machine, where they may be visible in process listings.
+- The state file only contains public IPs, but it is still written with mode `600`.
+- For `@` (root domain), set `domain`; the script calls the API without a subdomain path.
+- If `jq` is installed it is used to parse the API response; otherwise a small `sed` fallback is used.
+
+## Changelog
+
+- 2026/12/8: Release v1.1.0
+  - Configurable state directory and state file; no longer writes next to the script.
+  - Correct domain/subdomain handling, including `@` root records and explicit `domain`.
+  - Proper curl timeouts, retries, failure propagation, and exit codes.
+  - Concurrent-run protection with `flock`.
+  - Config validation, safe argument parsing, and no secret leakage in errors.
+  - Optional `jq` parsing; improved logging and `--quiet`/`--force`.
+  - Sample config moved to `porkbun.conf.example`; real config is gitignored.
+- 2024/12/3: Release v1.0.4
+  - Porkbun endpoint changed to `api.porkbun.com`.
+- 2024/2/5: Release v1.0.3
+  - Configuration file support.
+- 2023/11/13: Release v1.0.2
+- 2023/6/13: Release v1.0.1
+- 2022/5/20: Release v1.0.0
