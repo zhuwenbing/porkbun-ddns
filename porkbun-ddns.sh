@@ -9,7 +9,7 @@
 set -uo pipefail
 
 URI_ENDPOINT="https://api.porkbun.com/api/json/v3/dns/editByNameType"
-PROJECT="Porkbun DDNS CLI v1.1.0 (2026.12.8)"
+PROJECT="Porkbun DDNS CLI v1.2.0 (2026.12.8)"
 COPYRIGHT="Copyright (c) 2023-2026 Mr.Chu"
 LICENSE="MIT License: <https://opensource.org/licenses/MIT>"
 
@@ -26,6 +26,8 @@ IP_ADDR_V6="NULL"
 
 HOSTS=()
 CMD_HOSTS=()
+TYPES_RAW=""
+TYPES=()
 declare -A CACHE=()
 
 RE_V4='^(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})(\.(25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})){3}$'
@@ -43,6 +45,7 @@ Options:
   --secret-key, -sk <secretkey>  Porkbun Secret Key.
   --domain, -d <domain>          Root domain, e.g. example.com.
   --host, -H <host>              Hostname to update; use @ for root.
+  --types <types>                Record types to manage: A,AAAA (default).
   --config-file, -c <file>       Read options from a config file.
   --state-dir <dir>              Directory for lastIPs/lock.
   --state-file <file>            State file path.
@@ -50,11 +53,12 @@ Options:
   --quiet, -q                    Suppress success output.
 
 Config file keys:
-  apikey, secretkey, domain, hosts, state_file
+  apikey, secretkey, domain, hosts, types, state_file
 
 Examples:
   porkbun-ddns.sh -c /etc/porkbun.conf
   porkbun-ddns.sh -ak \"\$API_KEY\" -sk \"\$SECRET_KEY\" -d example.com -H home -H @
+  porkbun-ddns.sh -c /etc/porkbun.conf --types AAAA
 
 Exit codes:
   0  All configured records are up to date.
@@ -128,6 +132,40 @@ check_host() {
     fi
 }
 
+parse_types() {
+    local item
+    local -a items=()
+
+    TYPES=()
+    if [ -z "$TYPES_RAW" ]; then
+        TYPES=(A AAAA)
+        return 0
+    fi
+
+    IFS=',' read -r -a items <<< "$TYPES_RAW"
+    for item in "${items[@]}"; do
+        item="$(trim "$item")"
+        item="${item^^}"
+        [ -z "$item" ] && continue
+        case "$item" in
+            A|AAAA) ;;
+            *)
+                err "Invalid record type: $item"
+                exit 9
+                ;;
+        esac
+        case " ${TYPES[*]} " in
+            *" $item "*) continue ;;
+        esac
+        TYPES+=("$item")
+    done
+
+    if [ "${#TYPES[@]}" -eq 0 ]; then
+        err "No record type configured"
+        exit 9
+    fi
+}
+
 read_config_file() {
     local file="$1" line key value
     if [ ! -f "$file" ]; then
@@ -162,6 +200,9 @@ read_config_file() {
                     item="$(trim "$item")"
                     [ -n "$item" ] && HOSTS+=("$item")
                 done
+                ;;
+            types)
+                [ -z "$TYPES_RAW" ] && TYPES_RAW="$value"
                 ;;
             state_file)
                 [ -z "$STATE_FILE" ] && STATE_FILE="$value"
@@ -199,6 +240,11 @@ parse_args() {
             --host|-H)
                 need_arg "$@"
                 CMD_HOSTS+=("$2")
+                shift 2
+                ;;
+            --types)
+                need_arg "$@"
+                TYPES_RAW="$2"
                 shift 2
                 ;;
             --config-file|-c)
@@ -269,6 +315,8 @@ parse_args() {
             exit 9
         fi
     done
+
+    parse_types
 }
 
 init_state() {
@@ -338,7 +386,7 @@ save_cache() {
 
     for host in "${HOSTS[@]}"; do
         split_host "$host" || continue
-        for type in A AAAA; do
+        for type in "${TYPES[@]}"; do
             key="$HOST_FQDN|$type"
             [ -n "${CACHE[$key]:-}" ] || continue
             lines+=("$HOST_FQDN $type ${CACHE[$key]}")
@@ -354,6 +402,10 @@ save_cache() {
         rm -f "$tmp"
         err "Cannot write state file: $STATE_FILE"
         return 1
+    fi
+    if [ -f "$STATE_FILE" ] && cmp -s "$tmp" "$STATE_FILE"; then
+        rm -f "$tmp"
+        return 0
     fi
     chmod 600 "$tmp" 2>/dev/null || true
     if ! mv -f "$tmp" "$STATE_FILE"; then
@@ -504,7 +556,7 @@ update_records() {
             continue
         fi
 
-        for type in A AAAA; do
+        for type in "${TYPES[@]}"; do
             case "$type" in
                 A) ip="$IP_ADDR_V4" ;;
                 AAAA) ip="$IP_ADDR_V6" ;;
@@ -540,13 +592,22 @@ update_records() {
 }
 
 main() {
+    local need4=0 need6=0 type
+
     init_state
     acquire_lock
 
-    if ! get_curr_ip -4; then
+    for type in "${TYPES[@]}"; do
+        case "$type" in
+            A) need4=1 ;;
+            AAAA) need6=1 ;;
+        esac
+    done
+
+    if [ "$need4" -eq 1 ] && ! get_curr_ip -4; then
         err "Unable to determine public IPv4 address"
     fi
-    if ! get_curr_ip -6; then
+    if [ "$need6" -eq 1 ] && ! get_curr_ip -6; then
         err "Unable to determine public IPv6 address"
     fi
 

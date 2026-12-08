@@ -26,6 +26,9 @@ secretkey=YOUR_SECRET_KEY
 
 domain=example.com
 hosts=home,@
+
+# Optional: A,AAAA is the default. Use AAAA for IPv6-only hosts.
+types=AAAA
 ```
 
 `domain` is the root domain. `hosts` can contain:
@@ -46,7 +49,9 @@ The last successfully updated IPs are stored in `lastIPs`. Default locations:
 
 Use `--state-dir` or `--state-file` to override it, or set `state_file` in the config.
 
-Only `A` and `AAAA` records are handled. If one address family is unavailable, that family is skipped.
+Only `A` and `AAAA` records are handled. Set `types=AAAA` for an IPv6-only host, or `types=A` for IPv4-only. The default is `A,AAAA`.
+
+If a configured type has no usable public address, that record is skipped. If an API update fails, the service exits with code `1`.
 
 ## Usage
 
@@ -61,6 +66,7 @@ Command-line options:
 --secret-key, -sk <key>
 --domain, -d <domain>
 --host, -H <host>
+--types <A,AAAA>
 --config-file, -c <file>
 --state-dir <dir>
 --state-file <file>
@@ -149,6 +155,10 @@ systemctl enable --now porkbun-ddns.timer
 
 ## Changelog
 
+- 2026/12/8: Release v1.2.0
+  - Configurable record types via `types=` or `--types`; default `A,AAAA`.
+  - IPv6-only hosts can use `types=AAAA` to avoid failing A updates.
+  - State file is no longer rewritten when its content is unchanged.
 - 2026/12/8: Release v1.1.0
   - Configurable state directory and state file; no longer writes next to the script.
   - Correct domain/subdomain handling, including `@` root records and explicit `domain`.

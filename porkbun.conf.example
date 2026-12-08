@@ -13,6 +13,10 @@ domain=example.com
 # Full hostname, or a label relative to domain. Use @ for the root domain.
 hosts=home,@
 
+# Record types to manage. Default is A,AAAA.
+# IPv6-only hosts should use: types=AAAA
+# types=A,AAAA
+
 # Optional state file. Defaults to:
 #   $XDG_STATE_HOME/porkbun-ddns/lastIPs
 #   /var/lib/porkbun-ddns/lastIPs when run as root
